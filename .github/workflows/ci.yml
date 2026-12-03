@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: build + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install just
+        uses: taiki-e/install-action@just
+
+      - name: Build (on-chain Pebble validators + CIP-57 blueprint + off-chain MeshJS)
+        run: just build
+
+      - name: On-chain tests (Pebble unit + property tests)
+        run: just test-on-chain
+
+      - name: Off-chain tests (MeshJS)
+        run: just test-off-chain
+
+      - name: Upload blueprint
+        uses: actions/upload-artifact@v4
+        with:
+          name: plutus-blueprint
+          path: blueprint/plutus.json
+
+  devnet:
+    name: devnet integration (Yaci DevKit)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install just
+        uses: taiki-e/install-action@just
+
+      - name: Install Yaci DevKit CLI
+        run: npm install -g @bloxbean/yaci-devkit@0.12
+
+      - name: Build
+        run: just build
+
+      - name: Ephemeral devnet integration test
+        run: just test-integration
