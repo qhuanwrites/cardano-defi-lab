@@ -64,3 +64,46 @@ The active network is controlled by a single variable — `CARDANO_NETWORK` in [
 CARDANO_NETWORK=preview
 ```
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a provider API key (e.g. Blockfrost) — set it alongside `CARDANO_NETWORK` in `.env`.
+
+## Live on-chain demo (preview testnet)
+
+This scaffold is wired to the [Contracts Library](https://github.com/input-output-hk/contracts-library)
+(`@contracts-library/meshjs`), which ships the audited Plutus V3 validators and the
+matching MeshJS transaction builders. The scripts below ran against **preview** and
+produced real transactions:
+
+| Step | Transaction |
+| --- | --- |
+| Lock 100 ADA into the linear-vesting validator | [`2d721ad9…`](https://preview.cardanoscan.io/transaction/2d721ad92706943a5858b9b9669e08a3a05cf20b9e199f439c3bc4570806b47f) |
+| Claim after the schedule fully vested (script emptied) | [`4a468494…`](https://preview.cardanoscan.io/transaction/4a468494a870bd6e94c611d8813a345528cb509cd0f0f3504c8de466241e6400) |
+| Lock #2 — 4-hour schedule, 50 % already vested | [`3263f0c4…`](https://preview.cardanoscan.io/transaction/3263f0c469af7a10de8c8a27efe5eb820cafad54ca23c3cd4730ebe162e89554) |
+| **Partial** claim: 50.8 ADA released, 49.19 ADA stays locked | [`2dc95542…`](https://preview.cardanoscan.io/transaction/2dc955423d498bac8f17c713d7d943b41897a1d90f76de7084d9e5688f7e485a) |
+
+Vesting script address (testnet):
+`addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq`
+
+The last row is the interesting one: the validator checks that the continuing output
+holds **exactly** `total − vested(now)` under the same datum, so a partial claim has to
+leave the remainder locked. `scripts/vesting-demo.mjs status` prints the schedule, the
+vested amount and the required remainder straight from chain state.
+
+```bash
+cd off-chain
+node scripts/vesting-demo.mjs lock     # lock 100 ADA under a 4-hour linear schedule
+node scripts/vesting-demo.mjs status   # vested / still-locked, read from the chain
+node scripts/vesting-demo.mjs claim    # beneficiary withdraws the vested portion
+```
+
+The demo wallet's root key is read from Windows Credential Manager
+(`CardanoPreviewRootKey`) — no key material lives in the repository.
+
+### Notes for anyone reproducing this
+
+- `MeshWallet.brew(true)` in MeshJS 1.9 returns a **bech32 xprv string**, not a word
+  list; construct the wallet with `key: { type: "root", bech32: … }`.
+- The claim builder turns `now` into a slot and sets it as the validity-range lower
+  bound. Preview nodes can lag a local clock by ~45 s, so the demo back-dates `now` by
+  two minutes; otherwise the node rejects the transaction with
+  `OutsideValidityIntervalUTxO`.
+- `KoiosProvider` does not implement `fetchCostModels`; MeshJS logs a warning and falls
+  back to the built-in cost models, which is fine for preview.

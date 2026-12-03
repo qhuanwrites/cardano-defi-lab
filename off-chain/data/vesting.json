@@ -1,0 +1,24 @@
+{
+  "txId": "3263f0c469af7a10de8c8a27efe5eb820cafad54ca23c3cd4730ebe162e89554",
+  "datum": {
+    "beneficiary": {
+      "kind": "key",
+      "hash": "bfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4"
+    },
+    "locker": {
+      "kind": "key",
+      "hash": "bfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4"
+    },
+    "vesting": [
+      {
+        "policyId": "",
+        "assetName": "",
+        "total": "100000000"
+      }
+    ],
+    "startTime": 1796267177779,
+    "endTime": 1796281577779,
+    "recoveryTime": 1796360777779
+  },
+  "lockedAt": "2026-12-03T05:06:18.926Z"
+}
