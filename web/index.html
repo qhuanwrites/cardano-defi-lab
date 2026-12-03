@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StreamVault — linear vesting on Cardano</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --panel: #131a2a;
+    --line: #22304a;
+    --text: #e8eefc;
+    --muted: #8fa3c4;
+    --accent: #4f8cff;
+    --ok: #35d07f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 20% -10%, #16233c 0%, var(--bg) 55%);
+    color: var(--text); font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh; padding: 40px 20px 60px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  header h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  header p { color: var(--muted); margin: 0 0 28px; }
+  .badge {
+    display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: #1b2740; color: var(--muted); border: 1px solid var(--line); margin-left: 8px;
+    vertical-align: middle;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 22px 22px 18px; margin-bottom: 18px;
+  }
+  .row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .big { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; }
+  .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .bar { height: 10px; background: #0d1524; border-radius: 999px; overflow: hidden; margin: 16px 0 8px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); }
+  .meta { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 16px; }
+  .kv .v { font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: #0d1524; padding: 2px 6px; border-radius: 6px; font-size: 12px; }
+  .empty { color: var(--muted); }
+  footer { color: var(--muted); font-size: 13px; margin-top: 30px; }
+  .err { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>StreamVault <span class="badge" id="net">preview</span></h1>
+    <p>Linear vesting on Cardano — every number below is read from chain state.</p>
+  </header>
+
+  <div id="app"><div class="card empty">Loading vesting positions…</div></div>
+
+  <footer>
+    Script <code id="script"></code><br />
+    <span id="source">Data: Koios</span> · Validator: Contracts Library linear vesting (Plutus V3) ·
+    <a id="repo" href="https://github.com/qhuanwrites/cardano-defi-lab">source</a>
+  </footer>
+</div>
+
+<script>
+const SNAPSHOT = {"generatedAt":"2026-12-03T05:13:35.640Z","address":"addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq","utxos":[{"tx_hash":"2dc955423d498bac8f17c713d7d943b41897a1d90f76de7084d9e5688f7e485a","tx_index":0,"address":"addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq","value":"50672077","stake_address":null,"payment_cred":"22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1","epoch_no":1500,"block_height":4922274,"block_time":1796274415,"datum_hash":"ddc573f322f8b713eb5d18f023e52b3ee89de1ce70a828bd7b430e61936cedd7","inline_datum":{"bytes":"d8799fd8799f581cbfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4ffd8799f581cbfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4ff9fd8799f40401a05f5e100ffff1b000001a239ddf7331b000001a23ab9b1331b000001a23f723033ff","value":{"fields":[{"fields":[{"bytes":"bfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4"}],"constructor":0},{"fields":[{"bytes":"bfb0a142adf6def2f2246181fa973f533b03c98ad2fd154dfa5608f4"}],"constructor":0},{"list":[{"fields":[{"bytes":""},{"bytes":""},{"int":100000000}],"constructor":0}]},{"int":1796267177779},{"int":1796281577779},{"int":1796360777779}],"constructor":0}},"reference_script":null,"asset_list":[],"is_spent":false}]}; // injected by scripts/build-dashboard.mjs
+const NETWORK = "preview";
+const SCRIPT_ADDRESS = "addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq";
+const KOIOS = "https://preview.koios.rest/api/v1";
+const EXPLORER = "https://preview.cardanoscan.io";
+
+document.getElementById("script").textContent = SCRIPT_ADDRESS;
+document.getElementById("net").textContent = NETWORK;
+
+const fmt = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+function datumOf(utxo) {
+  const d = utxo.inline_datum && utxo.inline_datum.value;
+  if (!d || !Array.isArray(d.fields)) return null;
+  const [beneficiary, locker, vesting, startTime, endTime, recoveryTime] = d.fields;
+  const assets = (vesting.list || []).map((a) => {
+    const [policyId, assetName, total] = a.fields;
+    return { policyId: policyId.bytes || "", assetName: assetName.bytes || "", total: BigInt(total.int) };
+  });
+  return {
+    beneficiary: beneficiary.fields[0].bytes,
+    locker: locker.fields[0].bytes,
+    assets,
+    startTime: Number(startTime.int),
+    endTime: Number(endTime.int),
+    recoveryTime: Number(recoveryTime.int),
+  };
+}
+
+function vestedQuantity(total, start, end, now) {
+  if (now <= start) return 0n;
+  if (now >= end) return total;
+  return (total * BigInt(now - start)) / BigInt(end - start);
+}
+
+function card(utxo, datum) {
+  const now = Date.now();
+  const adaAsset = datum.assets.find((a) => a.policyId === "" && a.assetName === "");
+  const total = adaAsset ? adaAsset.total : 0n;
+  const vested = vestedQuantity(total, datum.startTime, datum.endTime, now);
+  const pct = total > 0n ? Number((vested * 10000n) / total) / 100 : 0;
+  const locked = Number(utxo.value) / 1e6;
+  const claimable = Math.min(Number(vested) / 1e6, locked);
+  const remains = Math.max(locked - claimable, 0);
+  const ended = now >= datum.endTime;
+  const state = ended ? "fully vested" : now < datum.startTime ? "not started" : "vesting";
+
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <div class="row">
+      <div>
+        <div class="label">Locked in this position</div>
+        <div class="big">${fmt(locked)} ADA</div>
+      </div>
+      <div style="text-align:right">
+        <div class="label">Claimable now</div>
+        <div class="big" style="color:var(--ok)">${fmt(claimable)} ADA</div>
+      </div>
+    </div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="row meta">
+      <span>${pct.toFixed(2)}% vested · ${state}</span>
+      <span>${fmt(remains)} ADA still locked</span>
+    </div>
+    <div class="grid">
+      <div class="kv"><div class="label">Schedule start</div><div class="v">${new Date(datum.startTime).toLocaleString()}</div></div>
+      <div class="kv"><div class="label">Fully vested</div><div class="v">${new Date(datum.endTime).toLocaleString()}</div></div>
+      <div class="kv"><div class="label">Locker can recover after</div><div class="v">${new Date(datum.recoveryTime).toLocaleString()}</div></div>
+      <div class="kv"><div class="label">Beneficiary</div><div class="v"><code>${datum.beneficiary.slice(0, 10)}…${datum.beneficiary.slice(-6)}</code></div></div>
+    </div>
+    <div class="meta" style="margin-top:14px">
+      UTxO <a href="${EXPLORER}/transaction/${utxo.tx_hash}">${utxo.tx_hash.slice(0, 12)}…#${utxo.tx_index}</a>
+    </div>`;
+  return el;
+}
+
+function render(utxos, source, when) {
+  const app = document.getElementById("app");
+  app.innerHTML = "";
+  let shown = 0;
+  for (const u of utxos) {
+    const d = datumOf(u);
+    if (!d) continue;
+    app.appendChild(card(u, d));
+    shown++;
+  }
+  if (!shown) {
+    app.innerHTML = `<div class="card empty">No open vesting positions right now — the last one was fully claimed.
+      <br /><br />Run <code>node off-chain/scripts/vesting-demo.mjs lock</code> to create one.</div>`;
+  }
+  document.getElementById("source").textContent =
+    source === "live" ? "Data: Koios (live)" : `Data: snapshot from ${new Date(when).toLocaleString()}`;
+}
+
+async function load() {
+  try {
+    const res = await fetch(`${KOIOS}/address_utxos`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ _addresses: [SCRIPT_ADDRESS], _extended: true }),
+    });
+    if (!res.ok) throw new Error(`Koios ${res.status}`);
+    render(await res.json(), "live");
+  } catch (e) {
+    // Browsers block the Koios POST on CORS; the build step embeds a snapshot.
+    render(SNAPSHOT.utxos, "snapshot", SNAPSHOT.generatedAt);
+  }
+}
+
+load();
+</script>
+</body>
+</html>
